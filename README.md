@@ -15,7 +15,8 @@ Grab the latest builds from the **[Releases](https://github.com/mannyd7/rtx-iptv
 - **Smooth Motion & AI 60fps (RIFE v4.6)** + GLSL neural upscalers (`FSRCNNX`, `ArtCNN`, `CAS`).
 - **Offline Video Enhancer:** Local screen-recording cleanup (4-corner straighten, `vidstab`, GPU denoise, RNNoise audio cleanup, baked RTX VSR + HDR10 export) & YouTube dual-pass enhancer.
 - **Jellyfin Client:** Quick Connect & Password login, Direct Play, Continue Watching, progress sync, audio/subtitle switching.
-- **Watch Party Host & Guest:** Embedded WebSocket sync + Cloudflare Quick Tunnel Discord invite links (`https://.../join/<CODE>`), direct HTTP `206` local file streaming for friends, guest Jellyfin & YouTube relay, Host-only default controls, live chat, and fullscreen chat toasts.
+- **Watch Party Host & Guest:** Embedded WebSocket sync + Cloudflare Quick Tunnel Discord invite links (`https://.../join/<CODE>`), optional **Host-defined Room Password** gate, direct HTTP `206` local file streaming for friends, guest Jellyfin & YouTube relay, Host-only default controls, live chat, and fullscreen chat toasts.
+- **Zero-Install iPhone / Safari Web Watch Party:** iPhone & web friends open the same Discord link in Safari, enter your Room Password, and join synced playback + live chat with zero sideloading (with automatic Host-side NVENC/FFmpeg Apple HLS transcoding for MKV, YouTube, and Jellyfin).
 - **OTA Auto-Updates:** Built-in GitHub Releases updater (Settings drawer).
 
 ### Android Lite (`android/` — Kotlin + Jetpack Compose + `libmpv`)

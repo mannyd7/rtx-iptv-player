@@ -1891,13 +1891,14 @@ public partial class MainWindow : Window
         _settings.WatchParty.AllowAnyoneControl = dlg.AllowAnyoneControl;
         _settings.WatchParty.AllowGuestJellyfinProxy = dlg.AllowGuestJellyfinProxy;
         _settings.WatchParty.PauseWhenMemberBuffers = dlg.PauseWhenMemberBuffers;
+        _settings.WatchParty.RoomPassword = dlg.HostRoomPassword;
         _settings.WatchParty.CustomPublicUrl = dlg.CustomPublicUrl;
         SettingsStore.Save(_settings);
 
         if (dlg.IsHostSelected)
             await StartHostingWatchPartyAsync();
         else
-            await JoinWatchPartyFromLinkAsync(dlg.InviteLink);
+            await JoinWatchPartyFromLinkAsync(dlg.InviteLink, dlg.JoinRoomPassword);
     }
 
     private async Task StartHostingWatchPartyAsync()
@@ -1921,7 +1922,8 @@ public partial class MainWindow : Window
                 _settings.WatchParty.Nickname,
                 _settings.WatchParty.AllowAnyoneControl,
                 _settings.WatchParty.AllowGuestJellyfinProxy,
-                _settings.WatchParty.PauseWhenMemberBuffers);
+                _settings.WatchParty.PauseWhenMemberBuffers,
+                _settings.WatchParty.RoomPassword);
 
             if (!string.IsNullOrWhiteSpace(_settings.WatchParty.CustomPublicUrl))
             {
@@ -1949,7 +1951,10 @@ public partial class MainWindow : Window
             try { Clipboard.SetText(_partyServer.InviteUrl); } catch { }
 
             UpdatePartyUiState();
-            AppendSystemChat($"Watch Party ready! Discord link copied to clipboard:\n{_partyServer.InviteUrl}");
+            string pwNote = _partyServer.RequiresPassword
+                ? $"\nRoom Password: {_partyServer.RoomPassword} (required for iPhone Safari & guests)"
+                : "\nRoom Password: None (open room)";
+            AppendSystemChat($"Watch Party ready! Discord link copied to clipboard:\n{_partyServer.InviteUrl}{pwNote}");
             _mpv.ShowOsdMessage("👥 Watch Party Live — Discord link copied!", 3200);
         }
         catch (Exception ex)
@@ -1993,12 +1998,22 @@ public partial class MainWindow : Window
         _partyServer.UpdateHostPlaybackState(_lastTimePos, _lastPausedState, broadcastImmediately: true);
     }
 
-    private async Task JoinWatchPartyFromLinkAsync(string rawLink)
+    private async Task JoinWatchPartyFromLinkAsync(string rawLink, string? password = null)
     {
         if (!WatchPartyClient.TryParseInviteLink(rawLink, out var baseHttpUrl, out var roomCode))
         {
             MessageBox.Show(this, "Invalid Watch Party link.", "Watch Party", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
+        }
+
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            bool needsPw = await WatchPartyClient.CheckRoomRequiresPasswordAsync(baseHttpUrl, roomCode);
+            if (needsPw)
+            {
+                await ShowWatchPartyDialogAsync(prefillJoinLink: rawLink);
+                return;
+            }
         }
 
         await LeaveWatchPartyAsync(silent: true);
@@ -2013,15 +2028,18 @@ public partial class MainWindow : Window
         {
             var nick = string.IsNullOrWhiteSpace(_settings.WatchParty.Nickname)
                 ? Environment.UserName : _settings.WatchParty.Nickname;
-            await _partyClient.ConnectAsync(baseHttpUrl, roomCode, nick, isHost: false);
+            await _partyClient.ConnectAsync(baseHttpUrl, roomCode, nick, isHost: false, password: password);
             UpdatePartyUiState();
             _mpv.ShowOsdMessage($"👥 Joined Watch Party ({roomCode})", 2800);
         }
         catch (Exception ex)
         {
             UpdatePartyUiState();
-            AppendSystemChat($"Failed to connect: {ex.Message}");
-            MessageBox.Show(this, $"Could not join Watch Party:\n\n{ex.Message}",
+            string friendly = ex.Message.Contains("401", StringComparison.OrdinalIgnoreCase)
+                ? "Incorrect room password. Please check the password with the Host."
+                : ex.Message;
+            AppendSystemChat($"Failed to connect: {friendly}");
+            MessageBox.Show(this, $"Could not join Watch Party:\n\n{friendly}",
                 "Connection Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }

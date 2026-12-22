@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -237,7 +239,7 @@ class MainActivity : ComponentActivity() {
                         jellyfinClient = jellyfinClient,
                         updateStatusMessage = updateStatusMsg,
                         isCheckingUpdate = isCheckingUpdate,
-                        onJoinWatchParty = { link, nick ->
+                        onJoinWatchParty = { link, nick, password ->
                             val parsed = WatchPartyClient.parseInviteLink(link)
                             if (parsed == null) {
                                 Toast.makeText(
@@ -250,7 +252,7 @@ class MainActivity : ComponentActivity() {
                                 lastLoadedPartyMediaKey = null
                                 isWatchPartyMode.value = true
                                 inPlayerScreen.value = true
-                                partyClient.connect(parsed, nick)
+                                partyClient.connect(parsed, nick, password)
                             }
                         },
                         onPlayDirectStream = { url, title ->
@@ -303,6 +305,42 @@ class MainActivity : ComponentActivity() {
                                     }
                                     .onFailure { updateStatusMsg = "Update check failed: ${it.message}" }
                                 isCheckingUpdate = false
+                            }
+                        }
+                    )
+                }
+
+                // Room Password Prompt if Host requires a password (e.g. opened via deep link or wrong password)
+                if (isWatchPartyMode.value && partyState.requiresPasswordAuth) {
+                    var promptPw by remember { mutableStateOf("") }
+                    AlertDialog(
+                        onDismissRequest = { leavePlayer() },
+                        title = { Text("Room Password Required") },
+                        text = {
+                            Column {
+                                Text("Enter the Watch Party password provided by the Host:")
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = promptPw,
+                                    onValueChange = { promptPw = it },
+                                    label = { Text("Room Password") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = promptPw.isNotBlank(),
+                                onClick = { partyClient.retryWithPassword(promptPw.trim()) }
+                            ) {
+                                Text("Join")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { leavePlayer() }) {
+                                Text("Cancel")
                             }
                         }
                     )

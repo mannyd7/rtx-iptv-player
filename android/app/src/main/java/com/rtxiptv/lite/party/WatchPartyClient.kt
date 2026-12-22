@@ -46,7 +46,8 @@ data class PartyRoomState(
     val members: List<PartyMemberInfo> = emptyList(),
     val chatMessages: List<ChatMessageItem> = emptyList(),
     val activeMedia: WatchPartyMedia? = null,
-    val lastError: String? = null
+    val lastError: String? = null,
+    val requiresPasswordAuth: Boolean = false
 )
 
 /**
@@ -164,17 +165,19 @@ class WatchPartyClient {
     private var reconnectJob: Job? = null
     private var desiredInvite: ParsedPartyInvite? = null
     private var desiredNickname: String = "Android"
+    private var desiredPassword: String = ""
     private var manualDisconnect = false
 
-    fun connect(invite: ParsedPartyInvite, nickname: String) {
+    fun connect(invite: ParsedPartyInvite, nickname: String, password: String = "") {
         manualDisconnect = false
         desiredInvite = invite
         desiredNickname = nickname.ifBlank { "Android" }
+        desiredPassword = password.trim()
         reconnectJob?.cancel()
-        openSocket(invite, desiredNickname, clearChat = true)
+        openSocket(invite, desiredNickname, desiredPassword, clearChat = true)
     }
 
-    private fun openSocket(invite: ParsedPartyInvite, nickname: String, clearChat: Boolean) {
+    private fun openSocket(invite: ParsedPartyInvite, nickname: String, password: String, clearChat: Boolean) {
         socket?.close(1000, "Reconnecting")
         socket = null
         pingJob?.cancel()
@@ -189,27 +192,30 @@ class WatchPartyClient {
 
         val encodedRoom = URLEncoder.encode(invite.roomCode, "UTF-8")
         val encodedName = URLEncoder.encode(nickname, "UTF-8")
-        val wsUrl = "$wsRoot/ws?room=$encodedRoom&name=$encodedName"
+        val pwPart = if (password.isNotEmpty()) "&pw=${URLEncoder.encode(password, "UTF-8")}" else ""
+        val wsUrl = "$wsRoot/ws?room=$encodedRoom&name=$encodedName$pwPart"
 
         _roomState.value = _roomState.value.copy(
             connectionState = PartyConnectionState.CONNECTING,
             baseHttpUrl = invite.baseHttpUrl.trimEnd('/'),
             roomCode = invite.roomCode,
             chatMessages = if (clearChat) emptyList() else _roomState.value.chatMessages,
-            lastError = null
+            lastError = null,
+            requiresPasswordAuth = false
         )
         appendSystem("Connecting to room ${invite.roomCode}...")
 
         val request = Request.Builder()
             .url(wsUrl)
-            .header("User-Agent", "RtxIptvLite-Android/1.0")
+            .header("User-Agent", "RtxIptvLite-Android/1.1")
             .build()
 
         socket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 _roomState.value = _roomState.value.copy(
                     connectionState = PartyConnectionState.CONNECTED,
-                    lastError = null
+                    lastError = null,
+                    requiresPasswordAuth = false
                 )
                 startPingLoop()
             }
@@ -224,11 +230,13 @@ class WatchPartyClient {
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                handleDisconnect(reason.ifBlank { "Connection closed ($code)" })
+                handleDisconnect(reason.ifBlank { "Connection closed ($code)" }, isAuthError = false)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                handleDisconnect(t.message ?: "Network error")
+                val isAuth = response?.code == 401
+                val msg = if (isAuth) "Room password required or incorrect." else (t.message ?: "Network error")
+                handleDisconnect(msg, isAuthError = isAuth)
             }
         })
     }
@@ -288,14 +296,20 @@ class WatchPartyClient {
         }
     }
 
-    private fun handleDisconnect(reason: String) {
+    private fun handleDisconnect(reason: String, isAuthError: Boolean = false) {
         pingJob?.cancel()
         if (manualDisconnect) return
 
         _roomState.value = _roomState.value.copy(
             connectionState = PartyConnectionState.DISCONNECTED,
-            lastError = reason
+            lastError = reason,
+            requiresPasswordAuth = isAuthError
         )
+        if (isAuthError) {
+            appendSystem("Password required — enter the Host's room password to join.")
+            return
+        }
+
         appendSystem("Disconnected ($reason). Reconnecting in 4s...")
 
         val invite = desiredInvite ?: return
@@ -303,9 +317,15 @@ class WatchPartyClient {
         reconnectJob = scope.launch {
             delay(4000)
             if (!manualDisconnect && isActive) {
-                openSocket(invite, desiredNickname, clearChat = false)
+                openSocket(invite, desiredNickname, desiredPassword, clearChat = false)
             }
         }
+    }
+
+    fun retryWithPassword(password: String) {
+        val invite = desiredInvite ?: return
+        desiredPassword = password.trim()
+        openSocket(invite, desiredNickname, desiredPassword, clearChat = false)
     }
 
     private fun startPingLoop() {
@@ -348,7 +368,12 @@ class WatchPartyClient {
         }
         val base = _roomState.value.baseHttpUrl.trimEnd('/')
         val path = if (relativeOrAbsolute.startsWith("/")) relativeOrAbsolute else "/$relativeOrAbsolute"
-        return "$base$path"
+        var full = "$base$path"
+        if (desiredPassword.isNotEmpty()) {
+            val sep = if (full.contains("?")) "&" else "?"
+            full += "${sep}pw=${URLEncoder.encode(desiredPassword, "UTF-8")}"
+        }
+        return full
     }
 
     private fun sendWire(msg: PartyWireMessage) {

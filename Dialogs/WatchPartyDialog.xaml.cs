@@ -13,6 +13,8 @@ public partial class WatchPartyDialog : Window
     public bool AllowGuestJellyfinProxy => GuestProxyCheck.IsChecked == true;
     public bool PauseWhenMemberBuffers => PauseOnBufferCheck.IsChecked == true;
     public string CustomPublicUrl => CustomUrlBox.Text.Trim();
+    public string HostRoomPassword => HostPasswordBox.Text.Trim();
+    public string JoinRoomPassword => JoinPasswordBox.Text.Trim();
     public string InviteLink => InviteLinkBox.Text.Trim();
 
     public WatchPartyDialog(WatchPartySettings settings, string? prefillJoinLink = null)
@@ -23,6 +25,7 @@ public partial class WatchPartyDialog : Window
         AllowAnyoneCheck.IsChecked = settings.AllowAnyoneControl;
         GuestProxyCheck.IsChecked = settings.AllowGuestJellyfinProxy;
         PauseOnBufferCheck.IsChecked = settings.PauseWhenMemberBuffers;
+        HostPasswordBox.Text = settings.RoomPassword;
         CustomUrlBox.Text = settings.CustomPublicUrl;
 
         if (!string.IsNullOrWhiteSpace(prefillJoinLink))
@@ -40,10 +43,23 @@ public partial class WatchPartyDialog : Window
         Loaded += (_, _) =>
         {
             if (JoinRadio.IsChecked == true)
-                InviteLinkBox.Focus();
+            {
+                if (!string.IsNullOrWhiteSpace(InviteLinkBox.Text))
+                    JoinPasswordBox.Focus();
+                else
+                    InviteLinkBox.Focus();
+            }
             else
+            {
                 NicknameBox.Focus();
+            }
         };
+    }
+
+    private void GeneratePassword_Click(object sender, RoutedEventArgs e)
+    {
+        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        HostPasswordBox.Text = new string(Enumerable.Range(0, 6).Select(_ => chars[Random.Shared.Next(chars.Length)]).ToArray());
     }
 
     private void Mode_Changed(object sender, RoutedEventArgs e)

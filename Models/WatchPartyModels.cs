@@ -11,6 +11,7 @@ public sealed class WatchPartySettings
     public bool ShowFullscreenChatToasts { get; set; } = true;
     public bool PauseWhenMemberBuffers { get; set; } = false;
     public string CustomPublicUrl { get; set; } = string.Empty;
+    public string RoomPassword { get; set; } = string.Empty; // Host-provided password for Web/iPhone & guest access
 }
 
 public sealed class WatchPartyMedia
@@ -20,6 +21,7 @@ public sealed class WatchPartyMedia
     public string Url { get; set; } = string.Empty; // Direct URL, YouTube URL, or host-streamed /media or /proxy relative path
     public string? FallbackProxyPath { get; set; } // Relative path on host server for guests without Jellyfin login or mobile YouTube relay
     public string? FallbackAudioProxyPath { get; set; } // Relative path on host server for separate YouTube audio stream relay
+    public string? WebHlsPath { get; set; } // Relative Apple-Safari-compatible HLS endpoint (/web-hls/{room}/{token}/index.m3u8)
     public string? JellyfinServerUrl { get; set; }
     public string? JellyfinItemId { get; set; }
     public List<string> SubtitlePaths { get; set; } = new();

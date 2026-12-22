@@ -31,6 +31,7 @@ public sealed class WatchPartyClient : IDisposable
     public string BaseHttpUrl { get; private set; } = string.Empty;
     public string RoomCode { get; private set; } = string.Empty;
     public string Nickname { get; private set; } = string.Empty;
+    public string RoomPassword { get; private set; } = string.Empty;
     public bool AllowAnyoneControl { get; private set; }
     public double RttMs => _rttMs;
 
@@ -84,13 +85,29 @@ public sealed class WatchPartyClient : IDisposable
         return false;
     }
 
-    public async Task ConnectAsync(string baseHttpUrl, string roomCode, string nickname, bool isHost, CancellationToken ct = default)
+    public static async Task<bool> CheckRoomRequiresPasswordAsync(string baseHttpUrl, string roomCode, CancellationToken ct = default)
+    {
+        try
+        {
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+            var json = await http.GetStringAsync($"{baseHttpUrl.TrimEnd('/')}/api/info/{Uri.EscapeDataString(roomCode)}", ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty("requiresPassword", out var rp) && rp.GetBoolean();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task ConnectAsync(string baseHttpUrl, string roomCode, string nickname, bool isHost, string? password = null, CancellationToken ct = default)
     {
         await DisconnectAsync();
 
         BaseHttpUrl = baseHttpUrl.TrimEnd('/');
         RoomCode = roomCode.Trim().ToUpperInvariant();
         Nickname = string.IsNullOrWhiteSpace(nickname) ? "Friend" : nickname.Trim();
+        RoomPassword = password?.Trim() ?? string.Empty;
         IsHost = isHost;
 
         string wsBase = BaseHttpUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
@@ -100,7 +117,8 @@ public sealed class WatchPartyClient : IDisposable
                 : "wss://" + BaseHttpUrl;
 
         string hostFlag = isHost ? "&host=1" : "";
-        var wsUri = new Uri($"{wsBase}/ws?room={Uri.EscapeDataString(RoomCode)}&name={Uri.EscapeDataString(Nickname)}{hostFlag}");
+        string pwFlag = !string.IsNullOrEmpty(RoomPassword) ? $"&pw={Uri.EscapeDataString(RoomPassword)}" : "";
+        var wsUri = new Uri($"{wsBase}/ws?room={Uri.EscapeDataString(RoomCode)}&name={Uri.EscapeDataString(Nickname)}{hostFlag}{pwFlag}");
 
         _cts = new CancellationTokenSource();
         _ws = new ClientWebSocket();
@@ -134,7 +152,13 @@ public sealed class WatchPartyClient : IDisposable
         if (relativeOrAbsolute.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
             relativeOrAbsolute.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             return relativeOrAbsolute;
-        return $"{BaseHttpUrl}/{relativeOrAbsolute.TrimStart('/')}";
+        string url = $"{BaseHttpUrl}/{relativeOrAbsolute.TrimStart('/')}";
+        if (!string.IsNullOrEmpty(RoomPassword))
+        {
+            string sep = url.Contains('?') ? "&" : "?";
+            url += $"{sep}pw={Uri.EscapeDataString(RoomPassword)}";
+        }
+        return url;
     }
 
     public Task SendChatAsync(string text) => SendAsync(new PartyWireMessage

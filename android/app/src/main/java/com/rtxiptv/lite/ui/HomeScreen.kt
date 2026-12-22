@@ -110,7 +110,7 @@ fun HomeScreen(
     jellyfinClient: JellyfinApiClient,
     updateStatusMessage: String,
     isCheckingUpdate: Boolean,
-    onJoinWatchParty: (inviteLink: String, nickname: String) -> Unit,
+    onJoinWatchParty: (inviteLink: String, nickname: String, password: String) -> Unit,
     onPlayDirectStream: (url: String, title: String) -> Unit,
     onPlayJellyfinItem: (JellyfinPlaybackInfo) -> Unit,
     onSaveNickname: (String) -> Unit,
@@ -211,12 +211,13 @@ fun HomeScreen(
 @Composable
 private fun WatchPartyTab(
     settings: UserSettings,
-    onJoinWatchParty: (String, String) -> Unit,
+    onJoinWatchParty: (String, String, String) -> Unit,
     onSaveNickname: (String) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     var inviteInput by rememberSaveable { mutableStateOf(settings.lastPartyLink) }
     var nickInput by rememberSaveable(settings.nickname) { mutableStateOf(settings.nickname) }
+    var passwordInput by rememberSaveable { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -297,6 +298,15 @@ private fun WatchPartyTab(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                OutlinedTextField(
+                    value = passwordInput,
+                    onValueChange = { passwordInput = it },
+                    label = { Text("Room Password (if required by Host)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 if (!errorMsg.isNullOrBlank()) {
                     Text(errorMsg!!, color = DangerRed, fontSize = 12.sp)
                 }
@@ -309,7 +319,7 @@ private fun WatchPartyTab(
                             if (inviteInput.isBlank()) {
                                 errorMsg = "Paste a PC Watch Party invite link first."
                             } else {
-                                onJoinWatchParty(inviteInput.trim(), cleanNick)
+                                onJoinWatchParty(inviteInput.trim(), cleanNick, passwordInput.trim())
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = NvidiaGreen, contentColor = Color(0xFF0A0D06)),
@@ -329,7 +339,7 @@ private fun WatchPartyTab(
                                 inviteInput = clip
                                 val cleanNick = nickInput.trim().ifBlank { "Android" }
                                 onSaveNickname(cleanNick)
-                                onJoinWatchParty(clip, cleanNick)
+                                onJoinWatchParty(clip, cleanNick, passwordInput.trim())
                             }
                         },
                         border = BorderStroke(1.dp, NvidiaGreen),
@@ -378,7 +388,7 @@ private fun WatchPartyTab(
                         .fillMaxWidth()
                         .clickable {
                             inviteInput = link
-                            onJoinWatchParty(link, nickInput.trim().ifBlank { "Android" })
+                            onJoinWatchParty(link, nickInput.trim().ifBlank { "Android" }, passwordInput.trim())
                         }
                 ) {
                     Row(

@@ -70,6 +70,25 @@
                           Content="Auto-pause for everyone when a friend buffers"
                           Margin="0,0,0,12"/>
 
+                <TextBlock Text="Room Password (required for Web / iPhone &amp; guests — leave blank for open room)"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           FontSize="11" Margin="0,0,0,4"/>
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="HostPasswordBox"
+                             Style="{StaticResource DarkTextBox}"
+                             Height="32"
+                             ToolTip="Share this password with friends so only they can join via iPhone Safari, Android, or PC"/>
+                    <Button Grid.Column="1"
+                            Content="🎲 Generate"
+                            Style="{StaticResource DarkButton}"
+                            Height="32" Padding="10,0" Margin="6,0,0,0"
+                            Click="GeneratePassword_Click"/>
+                </Grid>
+
                 <TextBlock Text="Custom Public URL (optional — leave blank for automatic Discord link)"
                            Foreground="{StaticResource TextSecondaryBrush}"
                            FontSize="11" Margin="0,0,0,4"/>
@@ -94,6 +113,14 @@
                            Foreground="{StaticResource TextSecondaryBrush}"
                            FontSize="11.5" Margin="0,0,0,6"/>
                 <TextBox x:Name="InviteLinkBox"
+                         Style="{StaticResource DarkTextBox}"
+                         Height="34"
+                         Margin="0,0,0,10"
+                         KeyDown="InviteLinkBox_KeyDown"/>
+                <TextBlock Text="Room Password (if required by the Host)"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           FontSize="11.5" Margin="0,0,0,6"/>
+                <TextBox x:Name="JoinPasswordBox"
                          Style="{StaticResource DarkTextBox}"
                          Height="34"
                          KeyDown="InviteLinkBox_KeyDown"/>
