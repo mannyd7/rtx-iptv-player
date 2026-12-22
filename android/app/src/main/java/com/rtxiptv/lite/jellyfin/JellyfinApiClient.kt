@@ -128,7 +128,12 @@ class JellyfinApiClient {
         val version = infoObj.str("Version") ?: ""
 
         val qcEnabled = runCatching {
-            val req = Request.Builder().url("$base/QuickConnect/Enabled").get().build()
+            val req = Request.Builder()
+                .url("$base/QuickConnect/Enabled")
+                .header("Authorization", authHeader("probe"))
+                .header("Accept", "application/json")
+                .get()
+                .build()
             http.newCall(req).execute().use { resp ->
                 resp.isSuccessful && (resp.body?.string()?.trim()?.equals("true", ignoreCase = true) == true)
             }
@@ -147,7 +152,8 @@ class JellyfinApiClient {
         val bodyJson = """{"Username":${escapeJson(username)},"Pw":${escapeJson(password)}}"""
         val req = Request.Builder()
             .url("$base/Users/AuthenticateByName")
-            .header("X-Emby-Authorization", authHeader(deviceId))
+            .header("Authorization", authHeader(deviceId))
+            .header("Accept", "application/json")
             .post(bodyJson.toRequestBody(jsonMedia))
             .build()
 
@@ -162,12 +168,33 @@ class JellyfinApiClient {
     suspend fun initiateQuickConnect(baseUrl: String, deviceId: String): JellyfinQuickConnectState =
         withContext(Dispatchers.IO) {
             val base = normalizeServerUrl(baseUrl)
-            val req = Request.Builder()
+            val emptyBody = ByteArray(0).toRequestBody(null)
+            val postReq = Request.Builder()
                 .url("$base/QuickConnect/Initiate")
-                .header("X-Emby-Authorization", authHeader(deviceId))
-                .post("".toRequestBody(jsonMedia))
+                .header("Authorization", authHeader(deviceId))
+                .header("Accept", "application/json")
+                .post(emptyBody)
                 .build()
-            val obj = executeJsonObject(req)
+
+            val obj = http.newCall(postReq).execute().use { resp ->
+                if (resp.code == 405) {
+                    // Fallback for older Jellyfin servers that used GET /QuickConnect/Initiate
+                    val getReq = Request.Builder()
+                        .url("$base/QuickConnect/Initiate")
+                        .header("Authorization", authHeader(deviceId))
+                        .header("Accept", "application/json")
+                        .get()
+                        .build()
+                    executeJsonObject(getReq)
+                } else {
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        error("Jellyfin HTTP ${resp.code}: ${body.take(120)}")
+                    }
+                    json.parseToJsonElement(body).jsonObject
+                }
+            }
+
             JellyfinQuickConnectState(
                 code = obj.str("Code") ?: error("Missing Quick Connect code"),
                 secret = obj.str("Secret") ?: error("Missing Quick Connect secret"),
@@ -182,13 +209,28 @@ class JellyfinApiClient {
     ): JellyfinAuthResult? = withContext(Dispatchers.IO) {
         val base = normalizeServerUrl(baseUrl)
         val encSecret = URLEncoder.encode(secret, "UTF-8")
-        val statusObj = getJsonObject("$base/QuickConnect/Connect?secret=$encSecret", deviceId, null)
-        if (statusObj.bool("Authenticated") != true) return@withContext null
+        val checkReq = Request.Builder()
+            .url("$base/QuickConnect/Connect?secret=$encSecret")
+            .header("Authorization", authHeader(deviceId))
+            .header("Accept", "application/json")
+            .get()
+            .build()
+
+        val authenticated = runCatching {
+            http.newCall(checkReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                val body = resp.body?.string().orEmpty()
+                json.parseToJsonElement(body).jsonObject.bool("Authenticated") == true
+            }
+        }.getOrDefault(false)
+
+        if (!authenticated) return@withContext null
 
         val bodyJson = """{"Secret":${escapeJson(secret)}}"""
         val req = Request.Builder()
             .url("$base/Users/AuthenticateWithQuickConnect")
-            .header("X-Emby-Authorization", authHeader(deviceId))
+            .header("Authorization", authHeader(deviceId))
+            .header("Accept", "application/json")
             .post(bodyJson.toRequestBody(jsonMedia))
             .build()
         val obj = executeJsonObject(req)
@@ -317,7 +359,8 @@ class JellyfinApiClient {
     private fun getJsonObject(url: String, deviceId: String, token: String?): JsonObject {
         val req = Request.Builder()
             .url(url)
-            .header("X-Emby-Authorization", authHeader(deviceId, token))
+            .header("Authorization", authHeader(deviceId, token))
+            .header("Accept", "application/json")
             .get()
             .build()
         return executeJsonObject(req)

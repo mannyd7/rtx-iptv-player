@@ -448,7 +448,10 @@ private fun JellyfinTab(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = serverInput,
-                        onValueChange = { serverInput = it },
+                        onValueChange = {
+                            serverInput = it
+                            publicInfo = null
+                        },
                         label = { Text("Jellyfin Server URL") },
                         placeholder = { Text("https://jellyfin.example.com") },
                         singleLine = true,
@@ -493,9 +496,11 @@ private fun JellyfinTab(
                                             val qc = jellyfinClient.initiateQuickConnect(info.baseUrl, devId)
                                             qcCode = qc.code
                                             statusText = "Approve code ${qc.code} in Jellyfin Dashboard -> Quick Connect"
-                                            repeat(60) {
+                                            repeat(72) {
                                                 delay(2500)
-                                                val auth = jellyfinClient.pollQuickConnect(info.baseUrl, qc.secret, devId)
+                                                val auth = runCatching {
+                                                    jellyfinClient.pollQuickConnect(info.baseUrl, qc.secret, devId)
+                                                }.getOrNull()
                                                 if (auth != null) {
                                                     onSaveSession(info.baseUrl, info.serverName, auth.userId, auth.username, auth.accessToken, devId)
                                                     return@runCatching
