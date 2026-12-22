@@ -1,0 +1,122 @@
+<Window x:Class="RtxIptvPlayer.Dialogs.PerspectivePickerDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Straighten &amp; Crop Screen (4-Corner Perspective)"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Width="860"
+        Height="640"
+        MinWidth="680"
+        MinHeight="500"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgPanelBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        Closing="Window_Closing">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Instructions -->
+        <DockPanel Grid.Row="0" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock Text="Drag the 4 green corner handles onto the 4 corners of the recorded TV / projector screen"
+                           FontSize="13.5" FontWeight="SemiBold"/>
+                <TextBlock Text="This flattens angled screen recordings into a straight full-frame rectangle before stabilization &amp; RTX VSR."
+                           Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" Margin="0,2,0,0"/>
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="AutoCropBtn"
+                        Content="Auto-Detect Borders"
+                        Style="{StaticResource DarkButton}"
+                        Margin="0,0,8,0"
+                        Click="AutoCrop_Click"/>
+                <Button Content="Reset Corners"
+                        Style="{StaticResource DarkButton}"
+                        Click="Reset_Click"/>
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Interactive Frame + Draggable Quad Overlay -->
+        <Border Grid.Row="1"
+                Background="#090B0E"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                ClipToBounds="True">
+            <Grid x:Name="CanvasHost" SizeChanged="CanvasHost_SizeChanged">
+                <Image x:Name="PreviewImage"
+                       Stretch="Uniform"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"/>
+                <Canvas x:Name="OverlayCanvas"
+                        Background="Transparent"
+                        MouseMove="OverlayCanvas_MouseMove"
+                        MouseLeftButtonUp="OverlayCanvas_MouseUp">
+                    <Polygon x:Name="QuadOutline"
+                             Stroke="#76B900"
+                             StrokeThickness="2"
+                             Fill="#2276B900"
+                             IsHitTestVisible="False"/>
+
+                    <!-- 4 Draggable Corner Handles (TL, TR, BR, BL) -->
+                    <Ellipse x:Name="HandleTL" Width="18" Height="18" Fill="#76B900" Stroke="#FFFFFF" StrokeThickness="2" Cursor="SizeAll" Tag="TL" MouseLeftButtonDown="Handle_MouseDown"/>
+                    <Ellipse x:Name="HandleTR" Width="18" Height="18" Fill="#76B900" Stroke="#FFFFFF" StrokeThickness="2" Cursor="SizeAll" Tag="TR" MouseLeftButtonDown="Handle_MouseDown"/>
+                    <Ellipse x:Name="HandleBL" Width="18" Height="18" Fill="#76B900" Stroke="#FFFFFF" StrokeThickness="2" Cursor="SizeAll" Tag="BL" MouseLeftButtonDown="Handle_MouseDown"/>
+                    <Ellipse x:Name="HandleBR" Width="18" Height="18" Fill="#76B900" Stroke="#FFFFFF" StrokeThickness="2" Cursor="SizeAll" Tag="BR" MouseLeftButtonDown="Handle_MouseDown"/>
+                </Canvas>
+                <TextBlock x:Name="LoadingText"
+                           Text="Extracting preview frame..."
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           FontSize="13"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+
+        <!-- Frame Scrubber -->
+        <Grid Grid.Row="2" Margin="0,10,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Preview Frame:"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <Slider x:Name="FrameSlider"
+                    Grid.Column="1"
+                    Minimum="0" Maximum="95" Value="15"
+                    VerticalAlignment="Center"
+                    PreviewMouseUp="FrameSlider_MouseUp"/>
+            <TextBlock x:Name="CoordsText"
+                       Grid.Column="2"
+                       Text=""
+                       Foreground="{StaticResource TextMutedBrush}"
+                       FontSize="11"
+                       VerticalAlignment="Center"
+                       Margin="12,0,0,0"/>
+        </Grid>
+
+        <!-- Bottom Actions -->
+        <DockPanel Grid.Row="3">
+            <Button Content="Disable / Clear Straightening"
+                    Style="{StaticResource DarkButton}"
+                    DockPanel.Dock="Left"
+                    Click="ClearDisable_Click"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Cancel"
+                        Style="{StaticResource DarkButton}"
+                        Width="92" Margin="0,0,10,0"
+                        IsCancel="True"/>
+                <Button Content="Apply 4-Corner Straighten"
+                        Style="{StaticResource PrimaryButton}"
+                        Padding="16,6"
+                        Click="Apply_Click"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

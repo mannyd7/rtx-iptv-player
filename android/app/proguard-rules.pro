@@ -1,0 +1,5 @@
+-keep class is.xyz.mpv.** { *; }
+-keep class dev.jdtech.mpv.** { *; }
+-keep class com.rtxiptv.lite.party.** { *; }
+-keep class com.rtxiptv.lite.jellyfin.** { *; }
+-keep class com.rtxiptv.lite.updater.** { *; }

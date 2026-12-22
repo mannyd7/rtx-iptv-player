@@ -1,0 +1,49 @@
+<Window x:Class="RtxIptvPlayer.Dialogs.M3uUrlDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Load M3U / M3U8 Playlist from URL"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Width="520"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="{StaticResource BgPanelBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}">
+    <StackPanel Margin="20">
+        <TextBlock Text="Load Remote M3U / M3U8 Playlist"
+                   FontSize="16"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,14"/>
+
+        <TextBlock Text="Playlist Name (optional)"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   FontSize="12"
+                   Margin="0,0,0,6"/>
+        <TextBox x:Name="NameBox"
+                 Style="{StaticResource DarkTextBox}"
+                 Height="34"
+                 Margin="0,0,0,14"/>
+
+        <TextBlock Text="M3U / M3U8 URL"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   FontSize="12"
+                   Margin="0,0,0,6"/>
+        <TextBox x:Name="UrlBox"
+                 Style="{StaticResource DarkTextBox}"
+                 Height="34"
+                 Margin="0,0,0,18"/>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Cancel"
+                    Style="{StaticResource DarkButton}"
+                    Width="90"
+                    Margin="0,0,10,0"
+                    IsCancel="True"/>
+            <Button Content="Load Playlist"
+                    Style="{StaticResource PrimaryButton}"
+                    Width="120"
+                    IsDefault="True"
+                    Click="Load_Click"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

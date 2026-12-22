@@ -1,0 +1,36 @@
+# .NET / Windows PC build outputs
+bin/
+obj/
+dist/
+*.user
+*.suo
+*.pdb
+.vs/
+
+# Large downloaded native binaries (keep shaders & source tracked)
+libs/libmpv-2.dll
+libs/vapoursynth/
+libs/tools/
+
+# Android Gradle & SDK local outputs
+android/.gradle/
+android/.kotlin/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/
+android/captures/
+android/*.iml
+android/app/*.iml
+
+# NEVER commit Android release signing keys or passwords!
+android/keystore/
+*.jks
+*.keystore
+signing.properties
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+*.log
+*.lnk
