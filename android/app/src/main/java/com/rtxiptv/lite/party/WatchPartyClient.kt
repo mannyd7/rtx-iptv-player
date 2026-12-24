@@ -13,10 +13,16 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -37,8 +43,11 @@ enum class PartyConnectionState {
 
 data class PartyRoomState(
     val connectionState: PartyConnectionState = PartyConnectionState.DISCONNECTED,
+    val isHost: Boolean = false,
     val baseHttpUrl: String = "",
     val roomCode: String = "",
+    val inviteUrl: String = "",
+    val roomPassword: String = "",
     val memberId: String = "",
     val allowAnyoneControl: Boolean = false,
     val rttMs: Long = 0,
@@ -166,18 +175,81 @@ class WatchPartyClient {
     private var desiredInvite: ParsedPartyInvite? = null
     private var desiredNickname: String = "Android"
     private var desiredPassword: String = ""
+    private var desiredHostToken: String = ""
     private var manualDisconnect = false
+
+    suspend fun createAndHostRoom(
+        relayBaseUrl: String,
+        hostNickname: String,
+        roomPassword: String,
+        allowAnyoneControl: Boolean
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = relayBaseUrl.trim().trimEnd('/')
+            require(base.startsWith("http://", true) || base.startsWith("https://", true)) {
+                "Relay URL must start with https://"
+            }
+            val nick = hostNickname.trim().ifBlank { "Host" }
+            val pw = roomPassword.trim()
+            val escapedNick = nick.replace("\\", "\\\\").replace("\"", "\\\"")
+            val escapedPw = pw.replace("\\", "\\\\").replace("\"", "\\\"")
+            val bodyJson = """{"hostName":"$escapedNick","password":"$escapedPw","allowAnyoneControl":$allowAnyoneControl}"""
+
+            val req = Request.Builder()
+                .url("$base/api/rooms")
+                .header("User-Agent", "RtxIptvLite-Android/1.2")
+                .post(bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            val respBody = httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("Relay HTTP ${resp.code}: ${raw.take(120)}")
+                raw
+            }
+            val obj = json.parseToJsonElement(respBody).jsonObject
+            val roomCode = obj["roomCode"]?.jsonPrimitive?.contentOrNull ?: error("Missing roomCode")
+            val hostToken = obj["hostToken"]?.jsonPrimitive?.contentOrNull ?: error("Missing hostToken")
+            val inviteUrl = obj["inviteUrl"]?.jsonPrimitive?.contentOrNull ?: "$base/join/$roomCode"
+
+            manualDisconnect = false
+            desiredInvite = ParsedPartyInvite(base, roomCode)
+            desiredNickname = nick
+            desiredPassword = pw
+            desiredHostToken = hostToken
+            reconnectJob?.cancel()
+
+            _roomState.value = PartyRoomState(
+                connectionState = PartyConnectionState.CONNECTING,
+                isHost = true,
+                baseHttpUrl = base,
+                roomCode = roomCode,
+                inviteUrl = inviteUrl,
+                roomPassword = pw,
+                allowAnyoneControl = allowAnyoneControl
+            )
+
+            openSocket(ParsedPartyInvite(base, roomCode), nick, pw, hostToken, clearChat = true)
+            inviteUrl
+        }
+    }
 
     fun connect(invite: ParsedPartyInvite, nickname: String, password: String = "") {
         manualDisconnect = false
         desiredInvite = invite
         desiredNickname = nickname.ifBlank { "Android" }
         desiredPassword = password.trim()
+        desiredHostToken = ""
         reconnectJob?.cancel()
-        openSocket(invite, desiredNickname, desiredPassword, clearChat = true)
+        openSocket(invite, desiredNickname, desiredPassword, "", clearChat = true)
     }
 
-    private fun openSocket(invite: ParsedPartyInvite, nickname: String, password: String, clearChat: Boolean) {
+    private fun openSocket(
+        invite: ParsedPartyInvite,
+        nickname: String,
+        password: String,
+        hostToken: String,
+        clearChat: Boolean
+    ) {
         socket?.close(1000, "Reconnecting")
         socket = null
         pingJob?.cancel()
@@ -192,22 +264,32 @@ class WatchPartyClient {
 
         val encodedRoom = URLEncoder.encode(invite.roomCode, "UTF-8")
         val encodedName = URLEncoder.encode(nickname, "UTF-8")
-        val pwPart = if (password.isNotEmpty()) "&pw=${URLEncoder.encode(password, "UTF-8")}" else ""
-        val wsUrl = "$wsRoot/ws?room=$encodedRoom&name=$encodedName$pwPart"
+        val authPart = when {
+            hostToken.isNotEmpty() -> "&hostToken=${URLEncoder.encode(hostToken, "UTF-8")}"
+            password.isNotEmpty() -> "&pw=${URLEncoder.encode(password, "UTF-8")}"
+            else -> ""
+        }
+        val wsUrl = "$wsRoot/ws?room=$encodedRoom&name=$encodedName$authPart"
 
         _roomState.value = _roomState.value.copy(
             connectionState = PartyConnectionState.CONNECTING,
+            isHost = hostToken.isNotEmpty(),
             baseHttpUrl = invite.baseHttpUrl.trimEnd('/'),
             roomCode = invite.roomCode,
+            inviteUrl = "${invite.baseHttpUrl.trimEnd('/')}/join/${invite.roomCode}",
+            roomPassword = password,
             chatMessages = if (clearChat) emptyList() else _roomState.value.chatMessages,
             lastError = null,
             requiresPasswordAuth = false
         )
-        appendSystem("Connecting to room ${invite.roomCode}...")
+        appendSystem(
+            if (hostToken.isNotEmpty()) "Hosting Watch Party ${invite.roomCode}..."
+            else "Connecting to room ${invite.roomCode}..."
+        )
 
         val request = Request.Builder()
             .url(wsUrl)
-            .header("User-Agent", "RtxIptvLite-Android/1.1")
+            .header("User-Agent", "RtxIptvLite-Android/1.2")
             .build()
 
         socket = httpClient.newWebSocket(request, object : WebSocketListener() {
@@ -317,7 +399,7 @@ class WatchPartyClient {
         reconnectJob = scope.launch {
             delay(4000)
             if (!manualDisconnect && isActive) {
-                openSocket(invite, desiredNickname, desiredPassword, clearChat = false)
+                openSocket(invite, desiredNickname, desiredPassword, desiredHostToken, clearChat = false)
             }
         }
     }
@@ -325,7 +407,7 @@ class WatchPartyClient {
     fun retryWithPassword(password: String) {
         val invite = desiredInvite ?: return
         desiredPassword = password.trim()
-        openSocket(invite, desiredNickname, desiredPassword, clearChat = false)
+        openSocket(invite, desiredNickname, desiredPassword, "", clearChat = false)
     }
 
     private fun startPingLoop() {
@@ -349,7 +431,7 @@ class WatchPartyClient {
     }
 
     fun sendControl(action: String, positionSec: Double, isPaused: Boolean) {
-        if (!_roomState.value.allowAnyoneControl) return
+        if (!_roomState.value.isHost && !_roomState.value.allowAnyoneControl) return
         sendWire(
             PartyWireMessage(
                 type = "control",
@@ -358,6 +440,37 @@ class WatchPartyClient {
                 isPaused = isPaused
             )
         )
+    }
+
+    fun publishHostMedia(media: WatchPartyMedia, positionSec: Double, isPaused: Boolean) {
+        if (!_roomState.value.isHost) return
+        _roomState.value = _roomState.value.copy(activeMedia = media)
+        sendWire(
+            PartyWireMessage(
+                type = "host_media",
+                media = media,
+                positionSec = positionSec,
+                isPaused = isPaused
+            )
+        )
+    }
+
+    fun sendHostHeartbeat(positionSec: Double, isPaused: Boolean) {
+        if (!_roomState.value.isHost) return
+        sendWire(
+            PartyWireMessage(
+                type = "host_heartbeat",
+                positionSec = positionSec,
+                isPaused = isPaused
+            )
+        )
+    }
+
+    fun endHostedRoom() {
+        if (_roomState.value.isHost) {
+            sendWire(PartyWireMessage(type = "end_room"))
+        }
+        disconnect()
     }
 
     fun resolveRelativeHostUrl(relativeOrAbsolute: String): String {
@@ -407,6 +520,7 @@ class WatchPartyClient {
         socket?.close(1000, "User left")
         socket = null
         desiredInvite = null
+        desiredHostToken = ""
         _roomState.value = PartyRoomState()
     }
 }

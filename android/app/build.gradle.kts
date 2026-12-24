@@ -10,6 +10,7 @@ plugins {
 val appVersionName: String = (project.findProperty("appVersionName") as String?) ?: "1.0.0"
 val appVersionCode: Int = ((project.findProperty("appVersionCode") as String?)?.toIntOrNull()) ?: 10000
 val defaultGitHubRepo: String = (project.findProperty("githubRepo") as String?) ?: ""
+val defaultRelayUrl: String = (project.findProperty("relayUrl") as String?) ?: ""
 
 val signingPropsFile = rootProject.file("keystore/signing.properties")
 val signingProps = Properties().apply {
@@ -30,6 +31,7 @@ android {
         versionName = appVersionName
 
         buildConfigField("String", "DEFAULT_GITHUB_REPO", "\"${defaultGitHubRepo.replace("\"", "")}\"")
+        buildConfigField("String", "DEFAULT_RELAY_URL", "\"${defaultRelayUrl.replace("\"", "")}\"")
 
         ndk {
             // Focus on real Android phones & tablets (ARM64 + ARMv7) to keep APK compact

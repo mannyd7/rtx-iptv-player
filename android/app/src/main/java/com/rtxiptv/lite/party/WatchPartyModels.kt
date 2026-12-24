@@ -12,6 +12,7 @@ data class WatchPartyMedia(
     val url: String = "",
     val fallbackProxyPath: String? = null,
     val fallbackAudioProxyPath: String? = null,
+    val webHlsPath: String? = null,
     val jellyfinServerUrl: String? = null,
     val jellyfinItemId: String? = null,
     val subtitlePaths: List<String> = emptyList(),

@@ -83,7 +83,10 @@ data class JellyfinItem(
 }
 
 data class JellyfinPlaybackInfo(
+    val serverUrl: String,
+    val itemId: String,
     val directPlayUrl: String,
+    val safariHlsUrl: String,
     val subtitleUrls: List<String>,
     val title: String,
     val resumeSeconds: Double
@@ -306,6 +309,7 @@ class JellyfinApiClient {
         val mediaSourceId = firstSource?.str("Id") ?: itemId
 
         val directUrl = "$base/Videos/$itemId/stream?static=true&mediaSourceId=$mediaSourceId&api_key=$token"
+        val safariHlsUrl = "$base/Videos/$itemId/main.m3u8?mediaSourceId=$mediaSourceId&VideoCodec=h264&AudioCodec=aac&MaxAudioChannels=2&TranscodingMaxAudioChannels=2&SegmentContainer=ts&api_key=$token"
 
         val subs = mutableListOf<String>()
         val streams = firstSource?.get("MediaStreams")?.jsonArray
@@ -323,7 +327,10 @@ class JellyfinApiClient {
         }
 
         JellyfinPlaybackInfo(
+            serverUrl = base,
+            itemId = itemId,
             directPlayUrl = directUrl,
+            safariHlsUrl = safariHlsUrl,
             subtitleUrls = subs,
             title = item?.displayTitle ?: fallbackTitle,
             resumeSeconds = item?.resumeSeconds ?: 0.0

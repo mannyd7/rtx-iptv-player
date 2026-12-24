@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LiveTv
@@ -38,6 +39,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.ui.text.AnnotatedString
+import com.rtxiptv.lite.party.PartyConnectionState
+import com.rtxiptv.lite.party.PartyRoomState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -107,10 +111,16 @@ import kotlinx.coroutines.launch
 @Composable
 fun HomeScreen(
     settings: UserSettings,
+    partyState: PartyRoomState,
     jellyfinClient: JellyfinApiClient,
     updateStatusMessage: String,
     isCheckingUpdate: Boolean,
+    isStartingHost: Boolean,
     onJoinWatchParty: (inviteLink: String, nickname: String, password: String) -> Unit,
+    onStartHostWatchParty: (nickname: String, password: String, allowAnyone: Boolean, allowGuestStream: Boolean) -> Unit,
+    onOpenHostedPlayer: () -> Unit,
+    onEndHostedParty: () -> Unit,
+    onCopyInviteLink: (String) -> Unit,
     onPlayDirectStream: (url: String, title: String) -> Unit,
     onPlayJellyfinItem: (JellyfinPlaybackInfo) -> Unit,
     onSaveNickname: (String) -> Unit,
@@ -121,6 +131,7 @@ fun HomeScreen(
     onEnsureDeviceId: suspend () -> String,
     onSaveM3uUrl: (String) -> Unit,
     onUpdateGitHubRepo: (String) -> Unit,
+    onUpdateRelayUrl: (String) -> Unit,
     onCheckUpdatesNow: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -170,39 +181,91 @@ fun HomeScreen(
             }
         }
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            when (selectedTab) {
-                0 -> WatchPartyTab(
-                    settings = settings,
-                    onJoinWatchParty = onJoinWatchParty,
-                    onSaveNickname = onSaveNickname
-                )
-                1 -> JellyfinTab(
-                    settings = settings,
-                    jellyfinClient = jellyfinClient,
-                    onPlayJellyfinItem = onPlayJellyfinItem,
-                    onSaveSession = onSaveJellyfinSession,
-                    onSignOut = onSignOutJellyfin,
-                    onEnsureDeviceId = onEnsureDeviceId
-                )
-                2 -> StreamsTab(
-                    settings = settings,
-                    onPlayDirectStream = onPlayDirectStream,
-                    onSaveM3uUrl = onSaveM3uUrl
-                )
-                3 -> SettingsAndEnhanceTab(
-                    settings = settings,
-                    updateStatusMessage = updateStatusMessage,
-                    isCheckingUpdate = isCheckingUpdate,
-                    onUpdateVideoSettings = onUpdateVideoSettings,
-                    onUpdateFullscreenToasts = onUpdateFullscreenToasts,
-                    onUpdateGitHubRepo = onUpdateGitHubRepo,
-                    onCheckUpdatesNow = onCheckUpdatesNow
-                )
+            // Persistent Live Hosting Banner across all tabs so Host can pick Jellyfin/IPTV media anytime
+            if (partyState.isHost && partyState.roomCode.isNotBlank()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2D08)),
+                    border = BorderStroke(1.dp, NvidiaGreen),
+                    shape = RoundedCornerShape(0.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "● HOSTING ROOM ${partyState.roomCode} (${partyState.members.size} online)",
+                                color = NvidiaGreenBright,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = if (partyState.roomPassword.isNotBlank())
+                                    "PW: ${partyState.roomPassword} • Pick Jellyfin or Stream to play for all"
+                                else "Open room • Pick Jellyfin or Stream to play for all",
+                                color = TextPrimary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(onClick = { onCopyInviteLink(partyState.inviteUrl) }) {
+                            Text("Copy Link", color = NvidiaGreenBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = onOpenHostedPlayer) {
+                            Text("Room", color = TextPrimary, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = onEndHostedParty) {
+                            Text("End", color = DangerRed, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                when (selectedTab) {
+                    0 -> WatchPartyTab(
+                        settings = settings,
+                        partyState = partyState,
+                        isStartingHost = isStartingHost,
+                        onJoinWatchParty = onJoinWatchParty,
+                        onStartHostWatchParty = onStartHostWatchParty,
+                        onCopyInviteLink = onCopyInviteLink,
+                        onOpenHostedPlayer = onOpenHostedPlayer,
+                        onEndHostedParty = onEndHostedParty,
+                        onSaveNickname = onSaveNickname
+                    )
+                    1 -> JellyfinTab(
+                        settings = settings,
+                        jellyfinClient = jellyfinClient,
+                        onPlayJellyfinItem = onPlayJellyfinItem,
+                        onSaveSession = onSaveJellyfinSession,
+                        onSignOut = onSignOutJellyfin,
+                        onEnsureDeviceId = onEnsureDeviceId
+                    )
+                    2 -> StreamsTab(
+                        settings = settings,
+                        onPlayDirectStream = onPlayDirectStream,
+                        onSaveM3uUrl = onSaveM3uUrl
+                    )
+                    3 -> SettingsAndEnhanceTab(
+                        settings = settings,
+                        updateStatusMessage = updateStatusMessage,
+                        isCheckingUpdate = isCheckingUpdate,
+                        onUpdateVideoSettings = onUpdateVideoSettings,
+                        onUpdateFullscreenToasts = onUpdateFullscreenToasts,
+                        onUpdateGitHubRepo = onUpdateGitHubRepo,
+                        onUpdateRelayUrl = onUpdateRelayUrl,
+                        onCheckUpdatesNow = onCheckUpdatesNow
+                    )
+                }
             }
         }
     }
@@ -211,13 +274,23 @@ fun HomeScreen(
 @Composable
 private fun WatchPartyTab(
     settings: UserSettings,
+    partyState: PartyRoomState,
+    isStartingHost: Boolean,
     onJoinWatchParty: (String, String, String) -> Unit,
+    onStartHostWatchParty: (String, String, Boolean, Boolean) -> Unit,
+    onCopyInviteLink: (String) -> Unit,
+    onOpenHostedPlayer: () -> Unit,
+    onEndHostedParty: () -> Unit,
     onSaveNickname: (String) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    var partyMode by rememberSaveable { mutableIntStateOf(0) } // 0 = Join, 1 = Host
     var inviteInput by rememberSaveable { mutableStateOf(settings.lastPartyLink) }
     var nickInput by rememberSaveable(settings.nickname) { mutableStateOf(settings.nickname) }
     var passwordInput by rememberSaveable { mutableStateOf("") }
+    var hostPasswordInput by rememberSaveable(settings.hostRoomPassword) { mutableStateOf(settings.hostRoomPassword) }
+    var hostAllowAnyone by rememberSaveable(settings.hostAllowAnyoneControl) { mutableStateOf(settings.hostAllowAnyoneControl) }
+    var hostAllowGuestStream by rememberSaveable(settings.hostAllowGuestStream) { mutableStateOf(settings.hostAllowGuestStream) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -251,8 +324,152 @@ private fun WatchPartyTab(
             )
         }
 
+        // Join | Host Mode Switcher
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = partyMode == 0,
+                onClick = { partyMode = 0; errorMsg = null },
+                label = { Text("Join Watch Party", fontWeight = FontWeight.SemiBold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF203308),
+                    selectedLabelColor = NvidiaGreenBright
+                )
+            )
+            FilterChip(
+                selected = partyMode == 1,
+                onClick = { partyMode = 1; errorMsg = null },
+                label = { Text("Host From Phone", fontWeight = FontWeight.SemiBold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF203308),
+                    selectedLabelColor = NvidiaGreenBright
+                )
+            )
+        }
+
+        if (partyMode == 1) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = BgPanel),
+                border = BorderStroke(1.dp, BorderSubtle),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Host Internet Watch Party", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        "Friends on Windows PC, Android, and iPhone Safari can join over Wi-Fi or 5G using your Discord link + password.",
+                        color = TextSecondary,
+                        fontSize = 12.5.sp
+                    )
+
+                    OutlinedTextField(
+                        value = nickInput,
+                        onValueChange = { nickInput = it },
+                        label = { Text("Host Display Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = hostPasswordInput,
+                            onValueChange = { hostPasswordInput = it },
+                            label = { Text("Room Password (recommended)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+                                hostPasswordInput = (1..6).map { chars.random() }.joinToString("")
+                            },
+                            modifier = Modifier.height(52.dp)
+                        ) {
+                            Text("Generate")
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Allow anyone to control playback", color = TextPrimary, fontSize = 13.5.sp)
+                            Text("Off = Host-only Play / Pause / Seek", color = TextSecondary, fontSize = 11.5.sp)
+                        }
+                        Switch(
+                            checked = hostAllowAnyone,
+                            onCheckedChange = { hostAllowAnyone = it },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF0A0D06), checkedTrackColor = NvidiaGreen)
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Allow guest stream link (iPhone Safari)", color = TextPrimary, fontSize = 13.5.sp)
+                            Text("Lets iPhone & friends without Jellyfin login watch active item", color = TextSecondary, fontSize = 11.5.sp)
+                        }
+                        Switch(
+                            checked = hostAllowGuestStream,
+                            onCheckedChange = { hostAllowGuestStream = it },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF0A0D06), checkedTrackColor = NvidiaGreen)
+                        )
+                    }
+
+                    if (settings.effectiveRelayUrl.isBlank()) {
+                        Text(
+                            "Set your Watch Party Relay URL in the Enhance tab first.",
+                            color = DangerRed,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    if (partyState.isHost && partyState.roomCode.isNotBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { onCopyInviteLink(partyState.inviteUrl) },
+                                colors = ButtonDefaults.buttonColors(containerColor = NvidiaGreen, contentColor = Color(0xFF0A0D06)),
+                                modifier = Modifier.weight(1f).height(46.dp)
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Copy Discord Link", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenHostedPlayer,
+                                modifier = Modifier.height(46.dp)
+                            ) {
+                                Text("Open Room")
+                            }
+                            OutlinedButton(
+                                onClick = onEndHostedParty,
+                                border = BorderStroke(1.dp, DangerRed),
+                                modifier = Modifier.height(46.dp)
+                            ) {
+                                Text("End", color = DangerRed)
+                            }
+                        }
+                    } else {
+                        Button(
+                            enabled = !isStartingHost && settings.effectiveRelayUrl.isNotBlank(),
+                            onClick = {
+                                val cleanNick = nickInput.trim().ifBlank { "Host" }
+                                onSaveNickname(cleanNick)
+                                onStartHostWatchParty(cleanNick, hostPasswordInput.trim(), hostAllowAnyone, hostAllowGuestStream)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = NvidiaGreen, contentColor = Color(0xFF0A0D06)),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            if (isStartingHost) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF0A0D06))
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text("▶ Start Hosting & Copy Discord Link", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        } else {
         Text(
-            text = "Join PC Watch Party",
+            text = "Join Watch Party",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = TextPrimary
@@ -282,7 +499,7 @@ private fun WatchPartyTab(
                         errorMsg = null
                     },
                     label = { Text("Discord Invite Link or rtxiptv:// URL") },
-                    placeholder = { Text("https://xxxx.trycloudflare.com/join/ABC123") },
+                    placeholder = { Text("https://.../join/ABC123") },
                     singleLine = true,
                     trailingIcon = {
                         IconButton(onClick = {
@@ -317,7 +534,7 @@ private fun WatchPartyTab(
                             val cleanNick = nickInput.trim().ifBlank { "Android" }
                             onSaveNickname(cleanNick)
                             if (inviteInput.isBlank()) {
-                                errorMsg = "Paste a PC Watch Party invite link first."
+                                errorMsg = "Paste a Watch Party invite link first."
                             } else {
                                 onJoinWatchParty(inviteInput.trim(), cleanNick, passwordInput.trim())
                             }
@@ -351,6 +568,7 @@ private fun WatchPartyTab(
                     }
                 }
             }
+        }
         }
 
         // Active GPU Enhancements Summary Pill
@@ -901,9 +1119,11 @@ private fun SettingsAndEnhanceTab(
     onUpdateVideoSettings: (Boolean, UpscalerMode, Boolean) -> Unit,
     onUpdateFullscreenToasts: (Boolean) -> Unit,
     onUpdateGitHubRepo: (String) -> Unit,
+    onUpdateRelayUrl: (String) -> Unit,
     onCheckUpdatesNow: () -> Unit
 ) {
     var repoInput by rememberSaveable(settings.githubUpdateRepo) { mutableStateOf(settings.githubUpdateRepo) }
+    var relayInput by rememberSaveable(settings.relayServerUrl) { mutableStateOf(settings.effectiveRelayUrl) }
 
     Column(
         modifier = Modifier
@@ -1028,6 +1248,28 @@ private fun SettingsAndEnhanceTab(
 
                 if (updateStatusMessage.isNotBlank()) {
                     Text(updateStatusMessage, color = TextSecondary, fontSize = 12.sp)
+                }
+            }
+        }
+
+        // Internet Watch Party Relay Config Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = BgPanel),
+            border = BorderStroke(1.dp, BorderSubtle),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("INTERNET HOSTING RELAY (CLOUDFLARE WORKERS)", color = NvidiaGreenBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = relayInput,
+                    onValueChange = { relayInput = it },
+                    label = { Text("Relay Worker URL") },
+                    placeholder = { Text("https://rtx-iptv-relay.yourname.workers.dev") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(onClick = { onUpdateRelayUrl(relayInput) }) {
+                    Text("Save Relay URL")
                 }
             }
         }

@@ -1,6 +1,7 @@
 ﻿param(
     [string]$Version = '1.0.0',
     [string]$GitHubRepo = '',
+    [string]$RelayUrl = '',
     [ValidateSet('Friends', 'Full')]
     [string]$WindowsEdition = 'Friends',
     [switch]$SkipWindows,
@@ -109,6 +110,9 @@ if (-not $SkipAndroid) {
         )
         if ($GitHubRepo) {
             $gradleArgs += "-PgithubRepo=$GitHubRepo"
+        }
+        if ($RelayUrl) {
+            $gradleArgs += "-PrelayUrl=$RelayUrl"
         }
         & '.\gradlew.bat' @gradleArgs
         if ($LASTEXITCODE -ne 0) { throw "Android Gradle build failed (exit $LASTEXITCODE)" }

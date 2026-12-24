@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
@@ -104,6 +105,7 @@ fun PlayerScreen(
     isWatchPartyMode: Boolean,
     latestToast: ChatMessageItem?,
     onBack: () -> Unit,
+    onCopyInviteLink: (String) -> Unit,
     onTogglePause: () -> Unit,
     onSeekTo: (Double) -> Unit,
     onSeekRelative: (Double) -> Unit,
@@ -123,7 +125,7 @@ fun PlayerScreen(
     var isDraggingSeek by remember { mutableStateOf(false) }
     var dragSeekSec by remember { mutableFloatStateOf(0f) }
 
-    val canControlPlayback = !isWatchPartyMode || partyState.allowAnyoneControl
+    val canControlPlayback = !isWatchPartyMode || partyState.isHost || partyState.allowAnyoneControl
 
     // Auto-hide HUD after 3.5s when playing
     LaunchedEffect(hudVisible, playerState.isPaused, isDraggingSeek) {
@@ -250,6 +252,13 @@ fun PlayerScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+
+                        // Copy Discord Invite Link when Hosting
+                        if (isWatchPartyMode && partyState.isHost && partyState.inviteUrl.isNotBlank()) {
+                            IconButton(onClick = { onCopyInviteLink(partyState.inviteUrl) }) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy Invite Link", tint = NvidiaGreenBright)
+                            }
                         }
 
                         // Enhancements & Tracks Sheet Trigger
@@ -540,7 +549,7 @@ private fun WatchPartyChatPanel(
         // Room Header
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "PARTY • ${partyState.roomCode}",
+                text = if (partyState.isHost) "HOSTING • ${partyState.roomCode}" else "PARTY • ${partyState.roomCode}",
                 color = NvidiaGreenBright,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.5.sp

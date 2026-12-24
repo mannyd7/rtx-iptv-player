@@ -1,11 +1,17 @@
 package com.rtxiptv.lite
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import com.rtxiptv.lite.party.WatchPartyHostService
+import com.rtxiptv.lite.party.WatchPartyMedia
+import java.util.UUID
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -95,6 +101,13 @@ class MainActivity : ComponentActivity() {
                 var updateStatusMsg by remember { mutableStateOf("") }
                 var isDownloadingUpdate by remember { mutableStateOf(false) }
                 var downloadProgress by remember { mutableFloatStateOf(0f) }
+                var isStartingHost by remember { mutableStateOf(false) }
+
+                fun copyToClipboard(text: String, toastMsg: String = "Discord invite link copied!") {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("Watch Party Link", text))
+                    Toast.makeText(this@MainActivity, toastMsg, Toast.LENGTH_SHORT).show()
+                }
 
                 // Update Android HDR window mode dynamically
                 LaunchedEffect(inPlayerScreen.value, playerState.wantsHdrWindow) {
@@ -152,21 +165,35 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Periodic member status & drift telemetry to PC Host (every 2.5s)
-                LaunchedEffect(isWatchPartyMode.value, partyState.connectionState) {
-                    while (isWatchPartyMode.value && partyState.connectionState == PartyConnectionState.CONNECTED) {
+                // Periodic member status (guest) OR authoritative host heartbeat (host)
+                LaunchedEffect(isWatchPartyMode.value, partyState.connectionState, partyState.isHost) {
+                    while (partyState.connectionState == PartyConnectionState.CONNECTED) {
                         val st = engine.state.value
-                        val statusStr = when {
-                            st.isBuffering -> "Buffering"
-                            st.isPaused -> "Paused"
-                            else -> "Synced"
+                        if (partyState.isHost) {
+                            if (inPlayerScreen.value && st.title.isNotBlank()) {
+                                partyClient.sendHostHeartbeat(st.positionSec, st.isPaused)
+                            }
+                            delay(4000)
+                        } else if (isWatchPartyMode.value) {
+                            val statusStr = when {
+                                st.isBuffering -> "Buffering"
+                                st.isPaused -> "Paused"
+                                else -> "Synced"
+                            }
+                            partyClient.sendStatus(statusStr, lastReportedDrift)
+                            delay(2500)
+                        } else {
+                            delay(2500)
                         }
-                        partyClient.sendStatus(statusStr, lastReportedDrift)
-                        delay(2500)
                     }
                 }
 
                 fun leavePlayer() {
+                    if (partyClient.roomState.value.isHost) {
+                        // Keep hosted room alive so Host can pick another Jellyfin movie/episode or IPTV stream!
+                        inPlayerScreen.value = false
+                        return
+                    }
                     if (isWatchPartyMode.value) {
                         partyClient.disconnect()
                         isWatchPartyMode.value = false
@@ -174,6 +201,16 @@ class MainActivity : ComponentActivity() {
                     lastLoadedPartyMediaKey = null
                     engine.stopPlayback()
                     inPlayerScreen.value = false
+                }
+
+                fun endHostedParty() {
+                    WatchPartyHostService.stop(this@MainActivity)
+                    partyClient.endHostedRoom()
+                    isWatchPartyMode.value = false
+                    lastLoadedPartyMediaKey = null
+                    engine.stopPlayback()
+                    inPlayerScreen.value = false
+                    Toast.makeText(this@MainActivity, "Watch Party ended", Toast.LENGTH_SHORT).show()
                 }
 
                 BackHandler(enabled = inPlayerScreen.value) {
@@ -188,6 +225,7 @@ class MainActivity : ComponentActivity() {
                         isWatchPartyMode = isWatchPartyMode.value,
                         latestToast = latestToast,
                         onBack = { leavePlayer() },
+                        onCopyInviteLink = { copyToClipboard(it) },
                         onTogglePause = {
                             val paused = engine.togglePause()
                             if (isWatchPartyMode.value) {
@@ -236,18 +274,21 @@ class MainActivity : ComponentActivity() {
                 } else {
                     HomeScreen(
                         settings = settings,
+                        partyState = partyState,
                         jellyfinClient = jellyfinClient,
                         updateStatusMessage = updateStatusMsg,
                         isCheckingUpdate = isCheckingUpdate,
+                        isStartingHost = isStartingHost,
                         onJoinWatchParty = { link, nick, password ->
                             val parsed = WatchPartyClient.parseInviteLink(link)
                             if (parsed == null) {
                                 Toast.makeText(
                                     this@MainActivity,
-                                    "Could not parse Watch Party link. Use the https://.../join/CODE link from PC.",
+                                    "Could not parse Watch Party link. Use the https://.../join/CODE link.",
                                     Toast.LENGTH_LONG
                                 ).show()
                             } else {
+                                WatchPartyHostService.stop(this@MainActivity)
                                 scope.launch { prefs.recordPartyLink(link) }
                                 lastLoadedPartyMediaKey = null
                                 isWatchPartyMode.value = true
@@ -255,13 +296,58 @@ class MainActivity : ComponentActivity() {
                                 partyClient.connect(parsed, nick, password)
                             }
                         },
+                        onStartHostWatchParty = { nick, password, allowAnyone, allowGuestStream ->
+                            scope.launch {
+                                val relay = settings.effectiveRelayUrl
+                                if (relay.isBlank()) {
+                                    Toast.makeText(this@MainActivity, "Set a Relay URL in the Enhance tab first.", Toast.LENGTH_LONG).show()
+                                    return@launch
+                                }
+                                isStartingHost = true
+                                prefs.updateHostOptions(password, allowAnyone, allowGuestStream)
+                                val res = partyClient.createAndHostRoom(relay, nick, password, allowAnyone)
+                                isStartingHost = false
+                                res.onSuccess { inviteUrl ->
+                                    val roomCode = partyClient.roomState.value.roomCode
+                                    WatchPartyHostService.start(this@MainActivity, roomCode)
+                                    isWatchPartyMode.value = true
+                                    val pwInfo = if (password.isNotBlank()) " (PW: $password)" else ""
+                                    copyToClipboard(inviteUrl, "Hosting $roomCode$pwInfo — Discord link copied! Now pick a Jellyfin video or Stream.")
+                                }.onFailure { err ->
+                                    Toast.makeText(this@MainActivity, "Could not start hosting: ${err.message}", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        onOpenHostedPlayer = {
+                            isWatchPartyMode.value = true
+                            inPlayerScreen.value = true
+                        },
+                        onEndHostedParty = { endHostedParty() },
+                        onCopyInviteLink = { copyToClipboard(it) },
                         onPlayDirectStream = { url, title ->
-                            isWatchPartyMode.value = false
+                            val hosting = partyClient.roomState.value.isHost
+                            isWatchPartyMode.value = hosting
                             inPlayerScreen.value = true
                             engine.loadMedia(url = url, title = title)
+                            if (hosting) {
+                                val mediaKey = UUID.randomUUID().toString().replace("-", "").take(12)
+                                lastLoadedPartyMediaKey = mediaKey
+                                partyClient.publishHostMedia(
+                                    WatchPartyMedia(
+                                        kind = "url",
+                                        title = title,
+                                        url = url,
+                                        webHlsPath = if (url.contains(".m3u8", true) || url.contains(".mp4", true)) url else null,
+                                        mediaKey = mediaKey
+                                    ),
+                                    positionSec = 0.0,
+                                    isPaused = false
+                                )
+                            }
                         },
                         onPlayJellyfinItem = { info ->
-                            isWatchPartyMode.value = false
+                            val hosting = partyClient.roomState.value.isHost
+                            isWatchPartyMode.value = hosting
                             inPlayerScreen.value = true
                             engine.loadMedia(
                                 url = info.directPlayUrl,
@@ -269,6 +355,26 @@ class MainActivity : ComponentActivity() {
                                 subtitleUrls = info.subtitleUrls,
                                 startSeconds = info.resumeSeconds
                             )
+                            if (hosting) {
+                                val mediaKey = UUID.randomUUID().toString().replace("-", "").take(12)
+                                lastLoadedPartyMediaKey = mediaKey
+                                val allowGuest = settings.hostAllowGuestStream
+                                partyClient.publishHostMedia(
+                                    WatchPartyMedia(
+                                        kind = "jellyfin",
+                                        title = info.title,
+                                        url = if (allowGuest) info.directPlayUrl else "",
+                                        fallbackProxyPath = if (allowGuest) info.directPlayUrl else null,
+                                        webHlsPath = if (allowGuest) info.safariHlsUrl else null,
+                                        jellyfinServerUrl = info.serverUrl,
+                                        jellyfinItemId = info.itemId,
+                                        subtitlePaths = if (allowGuest) info.subtitleUrls else emptyList(),
+                                        mediaKey = mediaKey
+                                    ),
+                                    positionSec = info.resumeSeconds,
+                                    isPaused = false
+                                )
+                            }
                         },
                         onSaveNickname = { scope.launch { prefs.updateNickname(it) } },
                         onUpdateVideoSettings = { s60, up, hdr ->
@@ -285,6 +391,12 @@ class MainActivity : ComponentActivity() {
                         onEnsureDeviceId = { prefs.ensureDeviceId() },
                         onSaveM3uUrl = { scope.launch { prefs.saveM3uUrl(it) } },
                         onUpdateGitHubRepo = { scope.launch { prefs.updateGitHubRepo(it) } },
+                        onUpdateRelayUrl = {
+                            scope.launch {
+                                prefs.updateRelayUrl(it)
+                                Toast.makeText(this@MainActivity, "Relay URL saved", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         onCheckUpdatesNow = {
                             scope.launch {
                                 val repo = prefs.settingsFlow.first().effectiveUpdateRepo
@@ -412,8 +524,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private suspend fun handlePartySync(msg: PartyWireMessage, settings: UserSettings) {
-        val media = msg.media
         val roomState = partyClient.roomState.value
+        // If we are the Host, ignore our own periodic sync echo (only apply remote guest controls when allowAnyoneControl == true)
+        if (roomState.isHost) {
+            if (msg.sender != null && msg.sender != settings.nickname && roomState.allowAnyoneControl) {
+                if (engine.state.value.isPaused != msg.isPaused) engine.setPaused(msg.isPaused)
+                val drift = kotlin.math.abs(engine.state.value.positionSec - msg.positionSec)
+                if (drift > 2.5) engine.seekAbsolute(msg.positionSec)
+            }
+            return
+        }
+
+        val media = msg.media
         val estimatedServerNow = System.currentTimeMillis() + roomState.clockOffsetMs
         val elapsed = if (msg.isPaused || msg.serverTimeMs <= 0L) 0.0
         else ((estimatedServerNow - msg.serverTimeMs) / 1000.0).coerceIn(0.0, 15.0)
@@ -554,6 +676,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        WatchPartyHostService.stop(this)
         partyClient.disconnect()
         engine.destroy()
         super.onDestroy()
